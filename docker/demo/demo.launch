@@ -1,0 +1,54 @@
+<?xml version="1.0"?>
+<!-- Headless copy of map_controller/launch/sim_{MAP,PP}.launch (no RViz) with two additions:
+     the waypoint bag is remapped to /global_waypoints_raw and scaled by waypoint_scaler.py
+     (speed scale, like C_glob in the paper), and lap_evaluator.py records lap metrics. -->
+<launch>
+  <arg name="controller" default="MAP"/>   <!-- MAP or PP -->
+  <arg name="map_name" default="f"/>
+  <arg name="scale" default="1.0"/>
+  <arg name="laps" default="3"/>
+  <arg name="timeout" default="120"/>
+  <arg name="result_file" default="/tmp/result.json"/>
+  <arg name="base_map_dir" default="$(find f1tenth_simulator)"/>
+
+  <node pkg="map_server" name="map_server" type="map_server" args="$(arg base_map_dir)/maps/$(arg map_name)/$(arg map_name).yaml"/>
+  <include file="$(find f1tenth_simulator)/launch/racecar_model.launch"/>
+  <node pkg="f1tenth_simulator" name="mux_controller" type="mux" output="log">
+    <rosparam command="load" file="$(find f1tenth_simulator)/params.yaml"/>
+  </node>
+  <node pkg="f1tenth_simulator" name="behavior_controller" type="behavior_controller" output="log">
+    <rosparam command="load" file="$(find f1tenth_simulator)/params.yaml"/>
+  </node>
+
+  <node pkg="rosbag" type="play" name="glb_player" output="log"
+        args="-r 5 -q $(arg base_map_dir)/maps/$(arg map_name)/global_wpnts.bag /global_waypoints:=/global_waypoints_raw"/>
+  <node pkg="map_demo" name="waypoint_scaler" type="waypoint_scaler.py" output="screen">
+    <param name="scale" value="$(arg scale)"/>
+  </node>
+
+  <group if="$(eval controller == 'MAP')">
+    <node pkg="map_controller" name="control_node" type="MAP_controller.py" output="screen">
+      <rosparam command="load" file="$(find map_controller)/cfg/map_params.yaml"/>
+    </node>
+  </group>
+  <group if="$(eval controller == 'PP')">
+    <node pkg="map_controller" name="control_node" type="PP_controller.py" output="screen">
+      <rosparam command="load" file="$(find map_controller)/cfg/pp_params.yaml"/>
+    </node>
+  </group>
+
+  <!-- upstream tracker (prints "Lap N: Lap duration ..., Lateral error ...") -->
+  <node pkg="map_controller" name="tracker_node" type="time_error_tracker.py" output="screen"/>
+
+  <node pkg="map_demo" name="lap_evaluator" type="lap_evaluator.py" output="screen" required="true">
+    <param name="laps" value="$(arg laps)"/>
+    <param name="timeout" value="$(arg timeout)"/>
+    <param name="result_file" value="$(arg result_file)"/>
+    <param name="label" value="$(arg controller) scale=$(arg scale) map=$(arg map_name)"/>
+  </node>
+
+  <node pkg="f1tenth_simulator" name="f1tenth_simulator" type="simulator" output="log">
+    <rosparam command="load" file="$(find f1tenth_simulator)/params.yaml"/>
+    <rosparam command="load" file="$(arg base_map_dir)/maps/$(arg map_name)/$(arg map_name).yaml"/>
+  </node>
+</launch>
